@@ -1,6 +1,7 @@
 """Tests for the Normandie cartelera scraper."""
 
 from datetime import date, time
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -175,3 +176,41 @@ class TestParseCarshowHTML:
 
         slugs = [m["slug"] for m in movies]
         assert len(slugs) == len(set(slugs))
+
+
+class TestCarteleraDiciembre2026:
+    """Real page from 2026-12-03: new header format plus an undated "Otras funciones" block."""
+
+    FIXTURE = Path(__file__).parent / "fixtures" / "normandie_cartelera_2026-12-03.html"
+
+    def _parse(self, today):
+        with patch("src.scraper.normandie.date") as mock_date:
+            mock_date.today.return_value = today
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            return parse_cartelera_html(self.FIXTURE.read_text(encoding="utf-8"))
+
+    def test_header_without_weekdays(self):
+        with patch("src.scraper.normandie.date") as mock_date:
+            mock_date.today.return_value = date(2026, 12, 3)
+            mock_date.side_effect = lambda *a, **kw: date(*a, **kw)
+            result = _parse_week_dates("Cartelera del 3 al 9 de diciembre")
+        assert result[3] == date(2026, 12, 3)
+        assert result[9] == date(2026, 12, 9)
+        assert len(result) == 7
+
+    def test_main_week_parsed(self):
+        movies, showtimes = self._parse(date(2026, 12, 2))
+        dates = {st["show_date"] for st in showtimes}
+        assert date(2026, 12, 3) in dates and date(2026, 12, 9) in dates
+        assert "All That Jazz (El show debe seguir)" in {m["title"] for m in movies}
+
+    def test_otras_funciones_resolved_around_main_week(self):
+        _, showtimes = self._parse(date(2026, 12, 2))
+        by_title = {(st["movie_slug"], st["show_date"]) for st in showtimes}
+        assert ("normandie-la-sed", date(2026, 12, 2)) in by_title
+        assert ("normandie-mal-gusto", date(2026, 12, 10)) in by_title
+
+    def test_past_otras_funciones_dropped(self):
+        _, showtimes = self._parse(date(2026, 12, 3))
+        assert all(st["show_date"] >= date(2026, 12, 3) for st in showtimes)
+        assert not any(st["movie_slug"] == "normandie-la-sed" for st in showtimes)
