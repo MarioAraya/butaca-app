@@ -19,6 +19,10 @@ export default function MovieModal({ movie, onClose }) {
 
   const embedUrl = getYoutubeEmbedUrl(movie.trailer_url)
 
+  const languages = Array.from(
+    new Set((movie.showtimes || []).map((st) => st.language).filter(Boolean))
+  ).sort()
+
   return (
     <div class="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
       <div class="modal-sheet" onClick={(e) => e.stopPropagation()}>
@@ -42,6 +46,9 @@ export default function MovieModal({ movie, onClose }) {
                 ★ {movie.imdb_rating} IMDb
               </a>
             )}
+            {languages.map((lang) => (
+              <span key={lang} class="badge badge-lang">{lang}</span>
+            ))}
             {movie.genres && <span class="modal-genres">{movie.genres}</span>}
           </div>
 
