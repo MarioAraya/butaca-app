@@ -57,15 +57,16 @@ def _parse_week_dates(header_text: str) -> dict[int, date]:
     """
     Parse a week header into {day_number: date} for all 7 days.
 
-    Two formats seen in the wild:
+    Formats seen in the wild:
       "Semana desde el jueves 28 de mayo al miércoles 3 de junio" (cross-month, both months explicit)
       "Semana desde el jueves 16 al miércoles 22 de julio" (same-month, month only trails the end day)
+      "Cartelera del 3 al 9 de diciembre" (no weekday names, since 2026-12)
 
     We anchor on the end day (always has an explicit month) and derive the
     start date from it, since the start day's month is only sometimes present.
     """
     match = re.search(
-        r"(\d+)(?:\s+de\s+(\w+))?\s+al\s+\w+\s+(\d+)\s+de\s+(\w+)",
+        r"(\d+)(?:\s+de\s+(\w+))?\s+al\s+(?:[^\W\d]+\s+)?(\d+)\s+de\s+(\w+)",
         header_text.lower(),
     )
     if not match:
@@ -124,6 +125,24 @@ def _parse_week_dates(header_text: str) -> dict[int, date]:
     }
 
 
+def _dates_near(week_dates: dict[int, date], margin: int = 10) -> dict[int, date]:
+    """
+    Map day-of-month numbers to dates around an already parsed week.
+
+    "Otras funciones" blocks carry no month in their header, only day
+    headings like "Miércoles 2" or "Jueves 10", always close to the main
+    week. A 27-day window keeps each day number unambiguous.
+    """
+    start = min(week_dates.values()) - timedelta(days=margin)
+    end = max(week_dates.values()) + timedelta(days=margin)
+    result = {}
+    d = start
+    while d <= end:
+        result[d.day] = d
+        d += timedelta(days=1)
+    return result
+
+
 def _parse_day_section(section) -> list[tuple[time, str]]:
     """Extract (show_time, movie_title) pairs from a day section element."""
     results = []
@@ -150,6 +169,7 @@ def parse_cartelera_html(html: str) -> tuple[list[dict], list[dict]]:
     movies: dict[str, dict] = {}
     showtimes: list[dict] = []
     today = date.today()
+    anchor_dates: dict[int, date] = {}
 
     for contenedor in soup.find_all("div", class_="contenedorcartelera"):
         titulo_section = contenedor.find("section", class_="titulocartelera")
@@ -157,7 +177,12 @@ def parse_cartelera_html(html: str) -> tuple[list[dict], list[dict]]:
             continue
 
         week_dates = _parse_week_dates(titulo_section.get_text())
-        if not week_dates:
+        if week_dates:
+            anchor_dates = week_dates
+        elif anchor_dates:
+            # Undated block ("Otras funciones"): resolve days around the main week
+            week_dates = _dates_near(anchor_dates)
+        else:
             logger.warning("Could not parse week dates from: %s", titulo_section.get_text().strip())
             continue
 
